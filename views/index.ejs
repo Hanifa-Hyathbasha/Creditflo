@@ -1,0 +1,2206 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>CreditFlow – Patient Autoflow</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/fhir.js/0.0.21/fhir.js"></script>
+<style>
+  /* ── Design tokens ── */
+  :root {
+    --navy:       #1a2744;
+    --navy-mid:   #243560;
+    --blue:       #2c5282;
+    --blue-light: #3a6fad;
+    --teal:       #0d9488;
+    --teal-light: #14b8a6;
+    --amber:      #d97706;
+    --amber-light:#fef3c7;
+    --red:        #dc2626;
+    --red-light:  #fee2e2;
+    --green:      #16a34a;
+    --green-light:#dcfce7;
+    --purple:     #7c3aed;
+    --purple-light:#ede9fe;
+    --gray-50:    #f8fafc;
+    --gray-100:   #f1f5f9;
+    --gray-200:   #e2e8f0;
+    --gray-300:   #cbd5e1;
+    --gray-400:   #94a3b8;
+    --gray-600:   #475569;
+    --gray-700:   #334155;
+    --gray-900:   #0f172a;
+    --white:      #ffffff;
+    --shadow-sm:  0 1px 2px rgba(0,0,0,.07);
+    --shadow:     0 2px 8px rgba(0,0,0,.10);
+    --shadow-lg:  0 4px 20px rgba(0,0,0,.14);
+    --radius:     6px;
+    --font: 'Segoe UI', system-ui, -apple-system, sans-serif;
+    --font-mono: 'Consolas', 'Courier New', monospace;
+  }
+
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+  body {
+    font-family: var(--font);
+    font-size: 13px;
+    background: var(--gray-100);
+    color: var(--gray-700);
+    min-height: 100vh;
+  }
+
+  /* ── Top nav bar ── */
+  .topbar {
+    background: var(--navy);
+    height: 46px;
+    display: flex;
+    align-items: center;
+    padding: 0 18px;
+    gap: 12px;
+    box-shadow: var(--shadow);
+    position: sticky;
+    top: 0;
+    z-index: 100;
+  }
+  .topbar-logo {
+    display: flex; align-items: center; gap: 8px;
+    color: var(--white); font-size: 15px; font-weight: 700; letter-spacing: .3px;
+  }
+  .topbar-logo .logo-icon {
+    width: 28px; height: 28px; background: var(--teal);
+    border-radius: 6px; display: flex; align-items: center; justify-content: center;
+    font-size: 14px; font-weight: 800; color: white;
+  }
+  .topbar-sep { flex: 1; }
+  .topbar-nav { display: flex; gap: 4px; }
+  .topbar-nav a {
+    color: rgba(255,255,255,.7); text-decoration: none;
+    padding: 5px 10px; border-radius: 4px; font-size: 12px; font-weight: 500;
+    transition: all .15s;
+  }
+  .topbar-nav a:hover { color: white; background: rgba(255,255,255,.1); }
+  .topbar-nav a.active { color: white; background: rgba(255,255,255,.15); }
+  .topbar-user {
+    display: flex; align-items: center; gap: 7px;
+    color: rgba(255,255,255,.85); font-size: 12px;
+  }
+  .avatar {
+    width: 28px; height: 28px; background: var(--teal); border-radius: 50%;
+    display: flex; align-items: center; justify-content: center;
+    font-size: 11px; font-weight: 700; color: white;
+  }
+  .smart-badge {
+    background: var(--teal); color: white;
+    font-size: 10px; font-weight: 700;
+    padding: 2px 7px; border-radius: 10px; letter-spacing: .5px;
+  }
+
+  /* ── Sub nav (tabs) ── */
+  .subnav {
+    background: var(--navy-mid);
+    display: flex; align-items: center;
+    padding: 0 18px; gap: 2px;
+    border-bottom: 2px solid var(--teal);
+  }
+  .subnav-tab {
+    padding: 9px 14px; font-size: 12px; font-weight: 500;
+    color: rgba(255,255,255,.6); cursor: pointer; border-bottom: 2px solid transparent;
+    margin-bottom: -2px; transition: all .15s; border-top: none;
+    background: none; border-left: none; border-right: none;
+    font-family: var(--font);
+  }
+  .subnav-tab:hover { color: rgba(255,255,255,.9); }
+  .subnav-tab.active { color: var(--teal-light); border-bottom-color: var(--teal-light); }
+
+  /* ── Layout wrapper ── */
+  .layout {
+    display: grid;
+    grid-template-columns: 300px 1fr;
+    grid-template-rows: auto 1fr;
+    gap: 0;
+    height: calc(100vh - 90px);
+  }
+
+  /* ── Patient header strip ── */
+  .patient-header {
+    grid-column: 1 / -1;
+    background: white;
+    border-bottom: 1px solid var(--gray-200);
+    padding: 10px 18px;
+    display: flex; align-items: center; gap: 16px;
+    box-shadow: var(--shadow-sm);
+  }
+  .patient-id-badge {
+    background: var(--navy); color: white;
+    border-radius: 5px; padding: 4px 10px;
+    font-size: 11px; font-weight: 700; letter-spacing: .5px;
+    font-family: var(--font-mono);
+  }
+  .patient-name { font-size: 15px; font-weight: 700; color: var(--gray-900); }
+  .patient-meta { display: flex; gap: 18px; margin-left: 10px; }
+  .patient-meta-item { font-size: 11.5px; color: var(--gray-600); }
+  .patient-meta-item strong { color: var(--gray-900); }
+  .ph-sep { flex: 1; }
+  .fhir-status {
+    display: flex; align-items: center; gap: 6px;
+    font-size: 11px; color: var(--gray-600);
+  }
+  .fhir-dot {
+    width: 8px; height: 8px; border-radius: 50%;
+    background: var(--green); animation: pulse 2s infinite;
+  }
+  @keyframes pulse {
+    0%, 100% { opacity: 1; }
+    50% { opacity: .4; }
+  }
+
+  /* ── Left panel ── */
+  .left-panel {
+    background: white;
+    border-right: 1px solid var(--gray-200);
+    overflow-y: auto;
+    display: flex; flex-direction: column;
+  }
+
+  /* ── Account summary card ── */
+  .panel-section-header {
+    padding: 10px 14px 8px;
+    font-size: 10.5px; font-weight: 700; letter-spacing: .8px;
+    text-transform: uppercase; color: var(--gray-400);
+    border-bottom: 1px solid var(--gray-100);
+    background: var(--gray-50);
+    display: flex; align-items: center; justify-content: space-between;
+  }
+  .summary-grid {
+    display: grid; grid-template-columns: 1fr 1fr;
+    gap: 1px; background: var(--gray-200);
+    border-bottom: 1px solid var(--gray-200);
+  }
+  .summary-cell {
+    background: white; padding: 9px 12px;
+    display: flex; flex-direction: column; gap: 2px;
+  }
+  .summary-cell.highlight { background: #fff8f0; }
+  .summary-cell.credit { background: #fffbeb; }
+  .summary-label { font-size: 10px; color: var(--gray-400); font-weight: 600; text-transform: uppercase; letter-spacing: .4px; }
+  .summary-value { font-size: 14px; font-weight: 700; color: var(--gray-900); font-family: var(--font-mono); }
+  .summary-value.negative { color: var(--red); }
+  .summary-value.positive { color: var(--green); }
+  .summary-value.credit-val { color: var(--amber); }
+
+  /* ── Balance breakdown bars ── */
+  .balance-bars { padding: 10px 14px; border-bottom: 1px solid var(--gray-100); }
+  .bar-row { display: flex; align-items: center; gap: 8px; margin-bottom: 7px; }
+  .bar-label { font-size: 11px; color: var(--gray-600); width: 42px; text-align: right; }
+  .bar-track { flex: 1; height: 6px; background: var(--gray-100); border-radius: 3px; overflow: hidden; }
+  .bar-fill { height: 100%; border-radius: 3px; transition: width .4s ease; }
+  .bar-amt { font-size: 11px; font-weight: 600; color: var(--gray-700); width: 68px; text-align: right; font-family: var(--font-mono); }
+
+  /* ── Insurance / coverage section ── */
+  .ins-row {
+    padding: 7px 14px;
+    display: flex; align-items: center; gap: 8px;
+    border-bottom: 1px solid var(--gray-100);
+    cursor: pointer; transition: background .1s;
+  }
+  .ins-row:hover { background: var(--gray-50); }
+  .ins-rank {
+    width: 18px; height: 18px; border-radius: 3px;
+    font-size: 10px; font-weight: 700; display: flex; align-items: center; justify-content: center;
+    background: var(--navy); color: white; flex-shrink: 0;
+  }
+  .ins-name { flex: 1; font-size: 12px; font-weight: 500; color: var(--gray-900); }
+  .ins-amt { font-size: 12px; font-family: var(--font-mono); font-weight: 600; }
+  .ins-status {
+    font-size: 10px; font-weight: 600; padding: 1px 6px; border-radius: 10px;
+    text-transform: uppercase; letter-spacing: .3px;
+  }
+
+  /* ── Encounter list ── */
+  .enc-item {
+    padding: 8px 14px;
+    border-bottom: 1px solid var(--gray-100);
+    cursor: pointer; transition: background .1s;
+    display: flex; flex-direction: column; gap: 3px;
+  }
+  .enc-item:hover, .enc-item.selected { background: #eff6ff; }
+  .enc-item.selected { border-left: 3px solid var(--blue); }
+  .enc-item-top { display: flex; align-items: center; gap: 6px; }
+  .enc-num { font-size: 11px; font-family: var(--font-mono); font-weight: 600; color: var(--blue); }
+  .enc-date { font-size: 11px; color: var(--gray-400); }
+  .enc-status-badge {
+    margin-left: auto; font-size: 10px; font-weight: 600;
+    padding: 1px 6px; border-radius: 10px; text-transform: uppercase;
+  }
+  .enc-item-bottom { display: flex; gap: 12px; }
+  .enc-stat { font-size: 11px; color: var(--gray-600); }
+  .enc-stat .val { font-weight: 600; font-family: var(--font-mono); }
+  .enc-credit { font-size: 11px; font-weight: 700; color: var(--amber); font-family: var(--font-mono); }
+
+  /* ── Right main area ── */
+  .main-area {
+    overflow-y: auto;
+    padding: 0;
+    display: flex; flex-direction: column; gap: 0;
+  }
+
+  /* ── Section cards ── */
+  .section-card {
+    background: white;
+    border-bottom: 1px solid var(--gray-200);
+  }
+  .section-card-header {
+    padding: 10px 16px;
+    display: flex; align-items: center; gap: 10px;
+    border-bottom: 1px solid var(--gray-100);
+    background: var(--gray-50);
+  }
+  .section-title { font-size: 12px; font-weight: 700; color: var(--gray-900); text-transform: uppercase; letter-spacing: .5px; }
+  .section-icon {
+    width: 24px; height: 24px; border-radius: 5px;
+    display: flex; align-items: center; justify-content: center;
+    font-size: 12px; flex-shrink: 0;
+  }
+  .section-actions { margin-left: auto; display: flex; gap: 6px; }
+
+  /* ── Buttons ── */
+  .btn {
+    padding: 5px 12px; border-radius: var(--radius);
+    font-size: 11.5px; font-weight: 600; cursor: pointer;
+    border: 1px solid transparent; font-family: var(--font);
+    transition: all .15s; display: inline-flex; align-items: center; gap: 5px;
+  }
+  .btn-primary { background: var(--blue); color: white; border-color: var(--blue); }
+  .btn-primary:hover { background: var(--navy); border-color: var(--navy); }
+  .btn-teal { background: var(--teal); color: white; border-color: var(--teal); }
+  .btn-teal:hover { background: #0f766e; border-color: #0f766e; }
+  .btn-secondary { background: white; color: var(--gray-700); border-color: var(--gray-300); }
+  .btn-secondary:hover { background: var(--gray-50); border-color: var(--gray-400); }
+  .btn-danger { background: var(--red-light); color: var(--red); border-color: #fca5a5; }
+  .btn-danger:hover { background: var(--red); color: white; }
+  .btn-amber { background: var(--amber-light); color: var(--amber); border-color: #fcd34d; }
+  .btn-amber:hover { background: var(--amber); color: white; }
+  .btn-sm { padding: 3px 8px; font-size: 11px; }
+  .btn-xs { padding: 2px 6px; font-size: 10.5px; }
+
+  /* ── Data table ── */
+  .data-table { width: 100%; border-collapse: collapse; }
+  .data-table th {
+    background: var(--gray-50); font-size: 10.5px; font-weight: 700;
+    color: var(--gray-400); text-transform: uppercase; letter-spacing: .4px;
+    padding: 7px 12px; border-bottom: 1px solid var(--gray-200);
+    text-align: left; white-space: nowrap;
+  }
+  .data-table td {
+    padding: 7px 12px; font-size: 12px; color: var(--gray-700);
+    border-bottom: 1px solid var(--gray-100);
+  }
+  .data-table tr:last-child td { border-bottom: none; }
+  .data-table tr:hover td { background: var(--gray-50); }
+  .data-table td.mono { font-family: var(--font-mono); }
+  .data-table td.neg { color: var(--red); font-family: var(--font-mono); }
+  .data-table td.pos { color: var(--green); font-family: var(--font-mono); }
+  .data-table td.amt { text-align: right; font-family: var(--font-mono); }
+
+  /* ── Status badges ── */
+  .badge {
+    display: inline-flex; align-items: center;
+    padding: 2px 7px; border-radius: 10px;
+    font-size: 10px; font-weight: 700; letter-spacing: .3px; text-transform: uppercase;
+  }
+  .badge-green { background: var(--green-light); color: var(--green); }
+  .badge-red { background: var(--red-light); color: var(--red); }
+  .badge-amber { background: var(--amber-light); color: var(--amber); }
+  .badge-blue { background: #dbeafe; color: var(--blue); }
+  .badge-purple { background: var(--purple-light); color: var(--purple); }
+  .badge-gray { background: var(--gray-100); color: var(--gray-600); }
+
+  /* ── Action panel (take action) ── */
+  .action-panel {
+    padding: 14px 16px;
+    display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px;
+  }
+  .action-btn {
+    padding: 10px 8px; border-radius: var(--radius); border: 1.5px solid var(--gray-200);
+    background: white; cursor: pointer; text-align: center;
+    transition: all .15s; font-family: var(--font);
+  }
+  .action-btn:hover { border-color: var(--blue); background: #eff6ff; }
+  .action-btn .ab-icon { font-size: 18px; margin-bottom: 4px; }
+  .action-btn .ab-label { font-size: 11px; font-weight: 600; color: var(--gray-700); }
+  .action-btn .ab-sub { font-size: 10px; color: var(--gray-400); margin-top: 1px; }
+
+  /* ── Work log ── */
+  .log-item {
+    padding: 9px 16px;
+    border-bottom: 1px solid var(--gray-100);
+    display: flex; gap: 10px;
+  }
+  .log-dot {
+    width: 8px; height: 8px; border-radius: 50%;
+    margin-top: 4px; flex-shrink: 0;
+  }
+  .log-content { flex: 1; }
+  .log-meta { font-size: 10.5px; color: var(--gray-400); margin-top: 2px; }
+  .log-text { font-size: 12px; color: var(--gray-700); }
+
+  /* ── Modal overlay ── */
+  .modal-overlay {
+    display: none; position: fixed; inset: 0;
+    background: rgba(0,0,0,.45); z-index: 200;
+    align-items: center; justify-content: center;
+  }
+  .modal-overlay.open { display: flex; }
+  .modal {
+    background: white; border-radius: 8px;
+    box-shadow: var(--shadow-lg); width: 480px; max-width: 95vw;
+    overflow: hidden;
+  }
+  .modal-header {
+    padding: 14px 18px; background: var(--navy); color: white;
+    display: flex; align-items: center; justify-content: space-between;
+    font-size: 13px; font-weight: 700;
+  }
+  .modal-close { background: none; border: none; color: rgba(255,255,255,.7); cursor: pointer; font-size: 18px; line-height: 1; }
+  .modal-body { padding: 18px; }
+  .modal-footer { padding: 12px 18px; border-top: 1px solid var(--gray-200); display: flex; justify-content: flex-end; gap: 8px; }
+  .form-row { margin-bottom: 14px; }
+  .form-label { font-size: 11.5px; font-weight: 600; color: var(--gray-700); margin-bottom: 5px; display: block; }
+  .form-input, .form-select, .form-textarea {
+    width: 100%; padding: 7px 10px; border: 1px solid var(--gray-300);
+    border-radius: var(--radius); font-size: 12.5px; font-family: var(--font);
+    color: var(--gray-900); transition: border-color .15s;
+  }
+  .form-input:focus, .form-select:focus, .form-textarea:focus {
+    outline: none; border-color: var(--blue); box-shadow: 0 0 0 2px rgba(44,82,130,.15);
+  }
+  .form-textarea { min-height: 80px; resize: vertical; }
+  .form-row-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+
+  /* ── Toast ── */
+  .toast-container { position: fixed; bottom: 20px; right: 20px; z-index: 300; display: flex; flex-direction: column; gap: 8px; }
+  .toast {
+    padding: 10px 16px; border-radius: var(--radius);
+    box-shadow: var(--shadow-lg); font-size: 12px; font-weight: 500;
+    display: flex; align-items: center; gap: 8px;
+    animation: slideIn .2s ease;
+    min-width: 240px;
+  }
+  @keyframes slideIn { from { transform: translateX(30px); opacity: 0; } to { transform: translateX(0); opacity: 1; } }
+  .toast-success { background: var(--green); color: white; }
+  .toast-error { background: var(--red); color: white; }
+  .toast-info { background: var(--blue); color: white; }
+
+  /* ── Info rows ── */
+  .info-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 0; }
+  .info-row {
+    padding: 7px 16px;
+    display: flex; align-items: center; gap: 8px;
+    border-bottom: 1px solid var(--gray-100);
+  }
+  .info-label { font-size: 11px; color: var(--gray-400); font-weight: 600; width: 110px; flex-shrink: 0; text-transform: uppercase; letter-spacing: .3px; }
+  .info-value { font-size: 12px; color: var(--gray-800); font-weight: 500; }
+
+  /* ── Loading skeleton ── */
+  .skeleton {
+    background: linear-gradient(90deg, var(--gray-100) 25%, var(--gray-200) 50%, var(--gray-100) 75%);
+    background-size: 200% 100%; animation: shimmer 1.5s infinite;
+    border-radius: 4px;
+  }
+  @keyframes shimmer { 0% { background-position: -200% 0; } 100% { background-position: 200% 0; } }
+
+  /* ── View toggle ── */
+  .view-toggle { display: flex; gap: 2px; padding: 3px; background: var(--gray-100); border-radius: 5px; }
+  .view-toggle-btn {
+    padding: 4px 10px; border-radius: 4px; font-size: 11px; font-weight: 600;
+    cursor: pointer; border: none; background: none; font-family: var(--font);
+    color: var(--gray-400); transition: all .15s;
+  }
+  .view-toggle-btn.active { background: white; color: var(--gray-800); box-shadow: var(--shadow-sm); }
+
+  /* ── Appointment item ── */
+  .appt-item {
+    padding: 8px 16px; border-bottom: 1px solid var(--gray-100);
+    display: flex; align-items: center; gap: 10px;
+  }
+  .appt-date {
+    width: 46px; text-align: center; flex-shrink: 0;
+    background: var(--navy); color: white; border-radius: 5px; padding: 4px;
+  }
+  .appt-date .month { font-size: 9px; font-weight: 700; letter-spacing: .5px; text-transform: uppercase; }
+  .appt-date .day { font-size: 16px; font-weight: 800; line-height: 1.1; }
+  .appt-info { flex: 1; }
+  .appt-type { font-size: 12px; font-weight: 600; color: var(--gray-900); }
+  .appt-provider { font-size: 11px; color: var(--gray-400); }
+  .appt-time { font-size: 11px; color: var(--gray-600); font-weight: 500; }
+
+  /* ── SMART on FHIR banner ── */
+  .fhir-banner {
+    background: linear-gradient(135deg, var(--navy) 0%, var(--navy-mid) 100%);
+    padding: 8px 18px; display: flex; align-items: center; gap: 14px;
+    border-bottom: 2px solid var(--teal);
+  }
+  .fhir-banner-text { color: rgba(255,255,255,.75); font-size: 11px; }
+  .fhir-banner-text strong { color: white; }
+  .fhir-banner-badges { display: flex; gap: 6px; margin-left: auto; }
+  .fhir-chip {
+    background: rgba(255,255,255,.1); color: rgba(255,255,255,.8);
+    border: 1px solid rgba(255,255,255,.15);
+    padding: 2px 8px; border-radius: 10px; font-size: 10px; font-weight: 600;
+  }
+
+  .scrollable { overflow-y: auto; }
+  .p-12 { padding: 12px; }
+  .flex-center { display: flex; align-items: center; }
+  .gap-8 { gap: 8px; }
+  .mt-8 { margin-top: 8px; }
+  .no-data { padding: 20px; text-align: center; color: var(--gray-400); font-size: 12px; }
+
+
+  /* ======================
+   SEARCH BAR
+====================== */
+/* Search Area */
+/* Header Search Container */
+.search-bar{
+    display:flex;
+    align-items:center;
+    gap:12px;
+    height:42px;
+    margin:0;
+    padding:0;
+}
+
+/* Input */
+.search-bar input{
+    width:420px;
+    height:36px;
+    padding:0 14px;
+
+    border:1px solid #d8dde8;
+    border-radius:10px;
+
+    font-size:14px;
+    background:#fff;
+
+    outline:none;
+}
+
+/* Button */
+.search-bar button{
+    height:36px;
+    min-width:110px;
+
+    border:none;
+    border-radius:10px;
+
+    background:#2f6ee8;
+    color:#fff;
+
+    font-size:14px;
+    font-weight:600;
+
+    cursor:pointer;
+}
+
+/*---------------encounter table pagination----------------*/
+
+.encounter-section {
+    background: #f3f4f6;
+    border-top: 1px solid #d9dee7;
+    padding: 0;
+  }
+
+  .encounter-table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 13px;
+    color: #4b5563;
+    background: transparent;
+  }
+
+  .encounter-table thead th {
+    background: #f1f3f6;
+    color: #94a3b8;
+    font-size: 11px;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    padding: 12px 10px;
+    border-bottom: 1px solid #dbe2ea;
+    white-space: nowrap;
+  }
+
+  .encounter-table tbody td {
+    padding: 5px 10px;
+    border-bottom: 1px solid #e5e7eb;
+    vertical-align: middle;
+    color: #4b5563;
+    background: transparent;
+  }
+
+  .encounter-table tbody tr.parent-row:nth-of-type(4n + 1),
+  .encounter-table tbody tr.parent-row:nth-of-type(4n + 2) {
+    background: #f9fafb;
+  }
+
+  .encounter-table tbody tr.parent-row:nth-of-type(4n + 3),
+  .encounter-table tbody tr.parent-row:nth-of-type(4n + 4) {
+    background: #f3f4f6;
+  }
+
+  .encounter-table tbody tr.parent-row:hover {
+    background: #eef4ff;
+  }
+
+  .encounter-table tbody tr.line-items-row {
+    display: none;
+    background: #eef5ff;
+  }
+
+  .encounter-table tbody tr.nested-row td {
+    background: #f8fbff;
+    color: #64748b;
+    font-size: 12px;
+    padding: 5px 10px;
+    border-bottom: 1px dashed #d9e4f2;
+  }
+
+  .encounter-table .amt-charge {
+    color: #2f3a45;
+    font-weight: 500;
+  }
+
+  .encounter-table .amt-pay {
+    color: #1f9d55;
+    font-weight: 500;
+  }
+
+  .encounter-table .amt-adj {
+    color: #d64545;
+    font-weight: 500;
+  }
+
+  .encounter-table .amt-muted {
+    color: #9aa4b2;
+  }
+
+  .expand-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 18px;
+    height: 18px;
+    border-radius: 50%;
+    background: #e6f0ff;
+    color: #2563eb;
+    font-size: 13px;
+    font-weight: 700;
+    cursor: pointer;
+    border: 1px solid #cfe0ff;
+    line-height: 1;
+  }
+
+  .expand-btn:hover {
+    background: #dbeafe;
+  }
+
+  .enc-action-btn {
+    background: #f8fafc;
+    border: 1px solid #d6dbe3;
+    color: #374151;
+    border-radius: 8px;
+    font-size: 12px;
+    padding: 4px 10px;
+    margin-right: 6px;
+    min-width: 42px;
+  }
+
+  .enc-action-btn:hover {
+    background: #eef2f7;
+  }
+
+  .encounter-pagination {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    padding: 14px 12px 16px;
+    font-size: 13px;
+    color: #6b7280;
+    background: #f3f4f6;
+  }
+
+  .encounter-pagination .page-info {
+    color: #708090;
+  }
+
+  .encounter-pagination .page-controls {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .encounter-pagination .page-btn,
+  .encounter-pagination .page-number {
+    min-width: 34px;
+    height: 32px;
+    padding: 0 12px;
+    border-radius: 10px;
+    border: 1px solid #d6dbe3;
+    background: #f8fafc;
+    color: #4b5563;
+    font-size: 13px;
+    cursor: pointer;
+  }
+
+  .encounter-pagination .page-btn:hover,
+  .encounter-pagination .page-number:hover {
+    background: #eef4ff;
+    border-color: #bcd0f7;
+  }
+
+  .encounter-pagination .page-number.active {
+    background: #356fe6;
+    color: #fff;
+    border-color: #356fe6;
+    box-shadow: 0 2px 6px rgba(53, 111, 230, 0.18);
+  }
+
+  .encounter-pagination .page-btn:disabled {
+    opacity: 0.55;
+    cursor: not-allowed;
+  }
+</style>
+<script>
+  
+    
+ 
+  let encounterData = [];
+  let currentPage = 1;
+  const rowsPerPage = 5;
+
+  async function loadEncounters(patientId) {
+    const res = await fetch(`/patient-encounters?patient_id=${patientId}`);
+    encounterData = await res.json();
+    currentPage = 1;
+    renderEncounterPage();
+  }
+
+  function renderEncounterPage() {
+    const tbody = document.getElementById('encounterBody');
+    tbody.innerHTML = '';
+
+    const start = (currentPage - 1) * rowsPerPage;
+    const end = start + rowsPerPage;
+    const pageRows = encounterData.slice(start, end);
+
+    pageRows.forEach((row) => {
+      const tr = document.createElement('tr');
+      tr.className = 'parent-row';
+
+      tr.innerHTML = `
+        <td>
+          ${row.line_type === 'E'
+            ? `<span class="expand-btn" id="icon_${row.source_nbr}" onclick="toggleLines('${row.source_nbr}')">+</span>`
+            : ''}
+        </td>
+        <td>${row.source_date || ''}</td>
+        <td>${row.source_nbr || ''}</td>
+        <td>${row.source_name || ''}</td>
+        <td>${row.source_desc || ''}</td>
+        <td class="amt-charge">${formatCell(row.chg_amt)}</td>
+        <td class="amt-pay">${formatCell(row.pay_amt)}</td>
+        <td class="amt-adj">${formatCell(row.adj_amt)}</td>
+        <td>${formatCell(row.line_item_bal)}</td>
+        <td>${formatCell(row.enc_status)}</td>
+        <td>
+          <button class="enc-action-btn" onclick="openModal('payment')">Pay</button>
+          <button class="enc-action-btn" onclick="openModal('adjustment')">Adj</button>
+        </td>
+      `;
+
+      tbody.appendChild(tr);
+
+      if (row.line_type === 'E') {
+        const expandRow = document.createElement('tr');
+        expandRow.id = `lines_${row.source_nbr}`;
+        expandRow.className = 'line-items-row';
+        expandRow.innerHTML = `<td colspan="11"></td>`;
+        tbody.appendChild(expandRow);
+      }
+    });
+
+    renderEncounterPagination();
+  }
+
+  function formatCell(value) {
+    return value === null || value === undefined || value === '' ? '<span class="amt-muted">NULL</span>' : value;
+  }
+
+  async function toggleLines(encounterNumber) {
+    const row = document.getElementById(`lines_${encounterNumber}`);
+    const icon = document.getElementById(`icon_${encounterNumber}`);
+
+    if (icon.textContent === '−') {
+      document.querySelectorAll(`.nested-${encounterNumber}`).forEach(r => r.remove());
+      row.dataset.loaded = '';
+      row.style.display = 'none';
+      icon.textContent = '+';
+      return;
+    }
+
+    if (!row.dataset.loaded) {
+      const res = await fetch(`/encounter-line-items?encounter_number=${encounterNumber}`);
+      const items = await res.json();
+
+      let html = '';
+      items.forEach(i => {
+        html += `
+          <tr class="nested-row nested-${encounterNumber}">
+            <td></td>
+            <td></td>
+            <td></td>
+            <td>${i.service_item_id ?? ''}</td>
+            <td>${i.service_desc ?? ''}</td>
+            <td class="amt-charge">${formatCell(i.amt)}</td>
+            <td class="amt-pay">${formatCell(i.paid_amt)}</td>
+            <td class="amt-adj">${formatCell(i.adj_amt)}</td>
+            <td>${formatCell(i.chargestotal)}</td>
+            <td>${formatCell(i.pat_amt)}</td>
+            <td></td>
+          </tr>
+        `;
+      });
+
+      row.insertAdjacentHTML('afterend', html);
+      row.dataset.loaded = 'true';
+    }
+
+    row.style.display = 'table-row';
+    icon.textContent = '−';
+  }
+
+  function renderEncounterPagination() {
+    const totalPages = Math.ceil(encounterData.length / rowsPerPage);
+    const pagination = document.getElementById('encounterPagination');
+
+    let pagesHtml = '';
+    for (let i = 1; i <= totalPages; i++) {
+      pagesHtml += `
+        <button class="page-number ${i === currentPage ? 'active' : ''}" onclick="goToEncounterPage(${i})">${i}</button>
+      `;
+    }
+
+    const start = encounterData.length === 0 ? 0 : ((currentPage - 1) * rowsPerPage) + 1;
+    const end = Math.min(currentPage * rowsPerPage, encounterData.length);
+
+    pagination.innerHTML = `
+      <div class="encounter-pagination">
+        <div class="page-info">Showing ${start} to ${end} of ${encounterData.length} records</div>
+        <div class="page-controls">
+          <button class="page-btn" onclick="changeEncounterPage(-1)" ${currentPage === 1 ? 'disabled' : ''}>Previous</button>
+          ${pagesHtml}
+          <button class="page-btn" onclick="changeEncounterPage(1)" ${currentPage === totalPages || totalPages === 0 ? 'disabled' : ''}>Next</button>
+        </div>
+      </div>
+    `;
+  }
+
+  function changeEncounterPage(step) {
+    const totalPages = Math.ceil(encounterData.length / rowsPerPage);
+    currentPage += step;
+
+    if (currentPage < 1) currentPage = 1;
+    if (currentPage > totalPages) currentPage = totalPages;
+
+    renderEncounterPage();
+  }
+
+  function goToEncounterPage(page) {
+    currentPage = page;
+    renderEncounterPage();
+  }
+</script>
+
+ 
+
+
+</head>
+<body>  
+ 
+
+    <% if (error) { %>
+      <div class="error"><%= error %></div>
+    <% } %> 
+
+  
+ 
+   
+
+<!-- Top navigation bar -->
+<div class="topbar">
+  <div class="topbar-logo">
+    <div class="logo-icon">CF</div>
+    CreditFlow
+  </div>
+  <span class="smart-badge">SMART on FHIR</span>
+  <div class="topbar-sep">
+<form method="POST" action="/patient-search">
+      <div class="search-bar"> 
+        <input 
+        type="text"
+        name="patientId"
+        placeholder="Search by account number"
+        value="<%= typeof patientId !== 'undefined' ? patientId : '' %>"
+        required
+      />
+      <button class="smart-badge" type="submit">Search</button>
+    </form>
+    </div>
+
+  </div>
+  <% if (patient) { %>
+   
+ <div id="pt-id"><%= patientId || '' %></div>
+<div id="pt-name"><%= patient?.PatientName || '' %></div> 
+<script>
+  window.pageData = {
+    patientId: <%- JSON.stringify(patientId || '') %>,
+    patientName: <%- JSON.stringify((patient && patient.PatientName) || '') %>,
+    patient: <%- JSON.stringify(patient || null) %>,
+    summary: <%- JSON.stringify(summary || null) %>
+  };
+</script>
+ 
+  <nav class="topbar-nav">
+    <a href="#">Credit Dash</a>
+    <a href="#">Credit Queue</a>
+    <a href="#" class="active">Patient Autoflow</a>
+    <a href="#">Reports</a>
+  </nav>
+  <div class="topbar-user">
+    <div class="avatar">BM</div>
+    <span>Billing Manager</span>
+  </div>
+</div>
+
+<!-- Sub-tabs -->
+<div class="subnav">
+  <button class="subnav-tab active" onclick="switchTab('account')">Account View</button>
+  <button class="subnav-tab" onclick="switchTab('encounter')">Encounter View</button>
+  <button class="subnav-tab" onclick="switchTab('worklist')">Work Log</button>
+  <button class="subnav-tab" onclick="switchTab('budgetplan')">Budget Plan</button>
+</div>
+
+<!-- SMART FHIR banner -->
+<div class="fhir-banner">
+  <div class="fhir-dot"></div> 
+  <div class="fhir-banner-text">
+    Connected to <strong>SMART on FHIR</strong> — Patient context loaded from EHR launch
+  </div>
+
+  
+  <div class="fhir-banner-badges">
+    <span class="fhir-chip">🔐 OAuth 2.0</span>
+    <span class="fhir-chip">📋 FHIR R4</span>
+    <span class="fhir-chip">👤 Patient/$everything</span>
+    <span class="fhir-chip">💊 Coverage</span>
+  </div>
+</div>
+
+<!-- Patient header -->
+<div class="patient-header">
+  <div class="patient-id-badge" id="pt-id"><%= patientId || '' %></div>
+  <div>
+    <div class="patient-name" id="pt-name"><%= patient?.PatientName || '' %></div>
+    <div class="patient-meta" id="pt-meta">
+      <span class="patient-meta-item skeleton" style="width:80px;height:14px;display:inline-block;"></span>
+    </div>
+  </div>
+  <div class="ph-sep"></div>
+  <div class="fhir-status">
+    <div class="fhir-dot"></div>
+    <span>FHIR Connected</span>
+  </div>
+  <button class="btn btn-secondary btn-sm" onclick="loadPatient()">🔄 Refresh</button>
+  <button class="btn btn-primary btn-sm" onclick="openModal('refund')">💸 Request Refund</button>
+</div>
+
+<!-- Main layout -->
+<div class="layout">
+
+  <!-- LEFT PANEL -->
+  <div class="left-panel">
+
+    <!-- Account Summary -->
+    <div class="panel-section-header">
+      Account Summary
+      <span id="summary-loading" class="badge badge-amber" style="font-size:9px;">Loading…</span>
+    </div>
+    <div class="summary-grid">
+      <div class="summary-cell">
+        <div class="summary-label">Total Balance</div>
+        <div class="summary-value" id="s-total">—</div>
+      </div>
+      <div class="summary-cell highlight">
+        <div class="summary-label">Charges</div>
+        <div class="summary-value" id="s-charges">—</div>
+      </div>
+      <div class="summary-cell">
+        <div class="summary-label">Payments</div>
+        <div class="summary-value positive" id="s-payments">—</div>
+      </div>
+      <div class="summary-cell">
+        <div class="summary-label">Adj / Refunds</div>
+        <div class="summary-value" id="s-adj">—</div>
+      </div>
+      <div class="summary-cell credit">
+        <div class="summary-label">Acct Unapplied</div>
+        <div class="summary-value credit-val" id="s-acct-credit">—</div>
+      </div>
+      <div class="summary-cell credit">
+        <div class="summary-label">Enc Unapplied</div>
+        <div class="summary-value credit-val" id="s-enc-credit">—</div>
+      </div>
+      <div class="summary-cell">
+        <div class="summary-label">Bad Debt</div>
+        <div class="summary-value negative" id="s-baddebt">—</div>
+      </div>
+      <div class="summary-cell">
+        <div class="summary-label">Self Pay</div>
+        <div class="summary-value" id="s-self">—</div>
+      </div>
+    </div>
+
+    <!-- Balance bars -->
+    <div class="balance-bars">
+      <div class="panel-section-header" style="margin: 0 -14px 8px; padding-left: 14px;">Insurance Breakdown</div>
+      <div class="bar-row">
+        <div class="bar-label">INS 1</div>
+        <div class="bar-track"><div class="bar-fill" id="bar-ins1" style="width:0%;background:var(--blue)"></div></div>
+        <div class="bar-amt" id="lbl-ins1">$0.00</div>
+      </div>
+      <div class="bar-row">
+        <div class="bar-label">INS 2</div>
+        <div class="bar-track"><div class="bar-fill" id="bar-ins2" style="width:0%;background:var(--teal)"></div></div>
+        <div class="bar-amt" id="lbl-ins2">$0.00</div>
+      </div>
+      <div class="bar-row">
+        <div class="bar-label">INS 3</div>
+        <div class="bar-track"><div class="bar-fill" id="bar-ins3" style="width:0%;background:var(--purple)"></div></div>
+        <div class="bar-amt" id="lbl-ins3">$0.00</div>
+      </div>
+      <div class="bar-row">
+        <div class="bar-label">Self</div>
+        <div class="bar-track"><div class="bar-fill" id="bar-self" style="width:0%;background:var(--amber)"></div></div>
+        <div class="bar-amt" id="lbl-self-bar">$0.00</div>
+      </div>
+    </div>
+
+    <!-- Insurance / Coverage (FHIR) -->
+    <div class="panel-section-header">Coverage (FHIR)</div>
+    <div id="coverage-list">
+      <div class="no-data">Loading coverage…</div>
+    </div>
+
+    <!-- Encounters list -->
+    <div class="panel-section-header">
+      Encounterss
+      <span id="enc-count" class="badge badge-blue">0</span>
+    </div>
+    <div id="encounter-list">
+      <div class="no-data">Loading encounters…</div>
+    </div>
+
+  </div>
+
+  <!-- RIGHT MAIN AREA -->
+  <div class="main-area" id="main-content">
+
+    <!-- TAB: Account View -->
+    <div id="tab-account">
+
+      <!-- Encounter service items -->
+      <div class="section-card">
+        <div class="section-card-header">
+          <div class="section-icon" style="background:#dbeafe">📋</div>
+          <span class="section-title">Encounter Service Items</span>
+          <div style="margin-left:auto;display:flex;gap:6px;align-items:center;">
+            <div class="view-toggle">
+              <button class="view-toggle-btn active" onclick="setServiceView('detail')">Detail</button>
+              <button class="view-toggle-btn" onclick="setServiceView('summary')">Summary</button>
+            </div>
+            <button class="btn btn-secondary btn-sm" onclick="openModal('payment')">+ Payment</button>
+            <button class="btn btn-secondary btn-sm" onclick="openModal('adjustment')">+ Adjustment</button>
+          </div>
+        </div>
+
+
+          <div class="encounter-section">
+            <!-- 📋 ENCOUNTER GRID -->
+           <table class="encounter-table"> 
+               <thead>
+              <tr>
+              <th></th>
+              <th>Date</th>
+              <th>Encounter #</th>
+              <th>Name</th>
+              <th>Description</th>
+              <th class="amt">Charge</th>
+              <th class="amt">Payment</th>
+              <th class="amt">Adjustment</th>
+              <th class="amt">Balance</th>
+              <th>Status</th>
+              <th>Actions</th>
+             </tr>
+            </thead>
+           <tbody id="encounterBody"></tbody>
+          </table>
+
+<% if (patientId) { %>
+<script>
+  loadEncounters("<%= patientId %>");
+
+</script>
+<% } %>
+<div id="encounterPagination"></div>
+         </div>
+
+         
+
+      <!-- Account transaction grid -->
+      <div class="section-card">
+        <div class="section-card-header">
+          <div class="section-icon" style="background:#f0fdf4">💳</div>
+          <span class="section-title">Account Transaction Grid</span>
+          <div class="section-actions">
+            <button class="btn btn-amber btn-sm" onclick="openModal('moveBal')">↔ Move Balance</button>
+            <button class="btn btn-secondary btn-sm">📤 Export</button>
+          </div>
+        </div>
+        <div style="overflow-x:auto;">
+          <table class="data-table" id="transaction-table">
+            <thead>
+              <tr>
+                <th>Type</th>
+                <th>Source</th>
+                <th>Date</th>
+                <th>Encounter#</th>
+                <th>Description</th>
+                <th class="amt">Charge</th>
+                <th class="amt">Payment</th>
+                <th class="amt">Adjustment</th>
+                <th class="amt">Line Bal</th>
+                <th>Tracking</th>
+                <th>Status</th>
+              </tr>
+            </thead>
+            <tbody id="transaction-body">
+              <tr><td colspan="11" class="no-data">Loading transactions…</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      <!-- Quick Actions -->
+      <div class="section-card">
+        <div class="section-card-header">
+          <div class="section-icon" style="background:#fef3c7">⚡</div>
+          <span class="section-title">Quick Actions</span>
+        </div>
+        <div class="action-panel">
+          <button class="action-btn" onclick="openModal('payment')">
+            <div class="ab-icon">💵</div>
+            <div class="ab-label">Add Payment</div>
+            <div class="ab-sub">Post to encounter</div>
+          </button>
+          <button class="action-btn" onclick="openModal('adjustment')">
+            <div class="ab-icon">✏️</div>
+            <div class="ab-label">Post Adjustment</div>
+            <div class="ab-sub">Contractual / write-off</div>
+          </button>
+          <button class="action-btn" onclick="openModal('refund')">
+            <div class="ab-icon">💸</div>
+            <div class="ab-label">Request Refund</div>
+            <div class="ab-sub">Patient / Insurance</div>
+          </button>
+          <button class="action-btn" onclick="openModal('moveBal')">
+            <div class="ab-icon">↔️</div>
+            <div class="ab-label">Move Balance</div>
+            <div class="ab-sub">Between encounters</div>
+          </button>
+          <button class="action-btn" onclick="openModal('task')">
+            <div class="ab-icon">📝</div>
+            <div class="ab-label">Create Task</div>
+            <div class="ab-sub">Assign to user</div>
+          </button>
+          <button class="action-btn" onclick="openModal('escalate')">
+            <div class="ab-icon">🚨</div>
+            <div class="ab-label">Escalate</div>
+            <div class="ab-sub">To senior biller</div>
+          </button>
+          <button class="action-btn" onclick="openModal('note')">
+            <div class="ab-icon">🗒️</div>
+            <div class="ab-label">Add Note</div>
+            <div class="ab-sub">Work log entry</div>
+          </button>
+          <button class="action-btn" onclick="openModal('batch')">
+            <div class="ab-icon">📦</div>
+            <div class="ab-label">Send to BBP</div>
+            <div class="ab-sub">Create batch</div>
+          </button>
+        </div>
+      </div>
+
+    </div>
+
+    <!-- TAB: Encounter View -->
+    <div id="tab-encounter" style="display:none;">
+      <div class="section-card">
+        <div class="section-card-header">
+          <div class="section-icon" style="background:#ede9fe">🏥</div>
+          <span class="section-title">Encounter Details (FHIR)</span>
+          <div class="section-actions">
+            <span id="selected-enc-label" class="badge badge-blue">No encounter selected</span>
+          </div>
+        </div>
+        <div id="encounter-detail-content">
+          <div class="no-data">Select an encounter from the left panel</div>
+        </div>
+      </div>
+
+      <!-- Upcoming appointments -->
+      <div class="section-card">
+        <div class="section-card-header">
+          <div class="section-icon" style="background:#dcfce7">📅</div>
+          <span class="section-title">Upcoming Appointments (FHIR)</span>
+        </div>
+        <div id="appointments-list">
+          <div class="no-data">Loading appointments…</div>
+        </div>
+      </div>
+    </div>
+
+    <!-- TAB: Work Log -->
+    <div id="tab-worklist" style="display:none;">
+      <div class="section-card">
+        <div class="section-card-header">
+          <div class="section-icon" style="background:#fef3c7">📋</div>
+          <span class="section-title">Work Log / Task History</span>
+          <div class="section-actions">
+            <button class="btn btn-primary btn-sm" onclick="openModal('task')">+ New Task</button>
+            <button class="btn btn-secondary btn-sm" onclick="openModal('note')">+ Note</button>
+          </div>
+        </div>
+        <div id="work-log-list">
+          <div class="no-data">No work log entries yet.</div>
+        </div>
+      </div>
+    </div>
+
+    <!-- TAB: Budget Plan -->
+    <div id="tab-budgetplan" style="display:none;">
+      <div class="section-card">
+        <div class="section-card-header">
+          <div class="section-icon" style="background:#dbeafe">📊</div>
+          <span class="section-title">Patient Budget Plan</span>
+          <div class="section-actions">
+            <button class="btn btn-teal btn-sm" onclick="openModal('budgetplan')">+ Create Plan</button>
+          </div>
+        </div>
+        <div id="budget-plan-content">
+          <div class="no-data">No budget plan on file. Create one using the button above.</div>
+        </div>
+      </div>
+    </div>
+
+  </div>
+</div>
+
+<!-- ══════════════════ MODALS ══════════════════ -->
+
+<!-- Payment Modal -->
+<div class="modal-overlay" id="modal-payment">
+  <div class="modal">
+    <div class="modal-header">
+      💵 Add Payment
+      <button class="modal-close" onclick="closeModal('payment')">×</button>
+    </div>
+    <div class="modal-body">
+      <div class="form-row-2">
+        <div class="form-row">
+          <label class="form-label">Payment Amount *</label>
+          <input type="number" class="form-input" id="pay-amount" placeholder="0.00" step="0.01">
+        </div>
+        <div class="form-row">
+          <label class="form-label">Payment Date *</label>
+          <input type="date" class="form-input" id="pay-date">
+        </div>
+      </div>
+      <div class="form-row-2">
+        <div class="form-row">
+          <label class="form-label">Payment Type</label>
+          <select class="form-select" id="pay-type">
+            <option>Patient Payment</option>
+            <option>Insurance Payment</option>
+            <option>Unapplied Credit</option>
+          </select>
+        </div>
+        <div class="form-row">
+          <label class="form-label">Payment Method</label>
+          <select class="form-select" id="pay-method">
+            <option>Check</option>
+            <option>Credit Card</option>
+            <option>EFT</option>
+            <option>Cash</option>
+          </select>
+        </div>
+      </div>
+      <div class="form-row">
+        <label class="form-label">Reference / Check #</label>
+        <input type="text" class="form-input" id="pay-ref" placeholder="Check number or reference">
+      </div>
+      <div class="form-row">
+        <label class="form-label">Notes</label>
+        <textarea class="form-textarea" id="pay-notes" placeholder="Optional notes…"></textarea>
+      </div>
+    </div>
+    <div class="modal-footer">
+      <button class="btn btn-secondary" onclick="closeModal('payment')">Cancel</button>
+      <button class="btn btn-primary" onclick="submitAction('payment')">Post Payment</button>
+    </div>
+  </div>
+</div>
+
+<!-- Adjustment Modal -->
+<div class="modal-overlay" id="modal-adjustment">
+  <div class="modal">
+    <div class="modal-header">
+      ✏️ Post Adjustment
+      <button class="modal-close" onclick="closeModal('adjustment')">×</button>
+    </div>
+    <div class="modal-body">
+      <div class="form-row-2">
+        <div class="form-row">
+          <label class="form-label">Adjustment Amount *</label>
+          <input type="number" class="form-input" id="adj-amount" placeholder="0.00" step="0.01">
+        </div>
+        <div class="form-row">
+          <label class="form-label">Adjustment Date *</label>
+          <input type="date" class="form-input" id="adj-date">
+        </div>
+      </div>
+      <div class="form-row">
+        <label class="form-label">Adjustment Type</label>
+        <select class="form-select" id="adj-type">
+          <option>Contractual Adjustment</option>
+          <option>Write-off</option>
+          <option>Bad Debt Write-off</option>
+          <option>Provider Discount</option>
+          <option>Courtesy Adjustment</option>
+        </select>
+      </div>
+      <div class="form-row">
+        <label class="form-label">Reason Code</label>
+        <input type="text" class="form-input" id="adj-reason" placeholder="e.g., CO-45, PR-1">
+      </div>
+      <div class="form-row">
+        <label class="form-label">Notes</label>
+        <textarea class="form-textarea" id="adj-notes"></textarea>
+      </div>
+    </div>
+    <div class="modal-footer">
+      <button class="btn btn-secondary" onclick="closeModal('adjustment')">Cancel</button>
+      <button class="btn btn-primary" onclick="submitAction('adjustment')">Post Adjustment</button>
+    </div>
+  </div>
+</div>
+
+<!-- Refund Modal -->
+<div class="modal-overlay" id="modal-refund">
+  <div class="modal">
+    <div class="modal-header">
+      💸 Request Refund
+      <button class="modal-close" onclick="closeModal('refund')">×</button>
+    </div>
+    <div class="modal-body">
+      <div class="form-row-2">
+        <div class="form-row">
+          <label class="form-label">Refund Amount *</label>
+          <input type="number" class="form-input" id="ref-amount" placeholder="0.00" step="0.01">
+        </div>
+        <div class="form-row">
+          <label class="form-label">Refund To</label>
+          <select class="form-select" id="ref-to">
+            <option>Patient</option>
+            <option>Insurance – Primary</option>
+            <option>Insurance – Secondary</option>
+          </select>
+        </div>
+      </div>
+      <div class="form-row">
+        <label class="form-label">Refund Reason</label>
+        <select class="form-select" id="ref-reason">
+          <option>Patient Overpayment</option>
+          <option>Payer Error</option>
+          <option>Duplicate Payment</option>
+          <option>Posting Error</option>
+          <option>Cancelled Service</option>
+        </select>
+      </div>
+      <div class="form-row">
+        <label class="form-label">Notes</label>
+        <textarea class="form-textarea" id="ref-notes"></textarea>
+      </div>
+    </div>
+    <div class="modal-footer">
+      <button class="btn btn-secondary" onclick="closeModal('refund')">Cancel</button>
+      <button class="btn btn-danger" onclick="submitAction('refund')">Submit Refund Request</button>
+    </div>
+  </div>
+</div>
+
+<!-- Move Balance Modal -->
+<div class="modal-overlay" id="modal-moveBal">
+  <div class="modal">
+    <div class="modal-header">
+      ↔️ Move Balance Between Encounters
+      <button class="modal-close" onclick="closeModal('moveBal')">×</button>
+    </div>
+    <div class="modal-body">
+      <div class="form-row">
+        <label class="form-label">From Encounter</label>
+        <select class="form-select" id="move-from"></select>
+      </div>
+      <div class="form-row">
+        <label class="form-label">To Encounter</label>
+        <select class="form-select" id="move-to"></select>
+      </div>
+      <div class="form-row">
+        <label class="form-label">Amount to Move *</label>
+        <input type="number" class="form-input" id="move-amount" placeholder="0.00" step="0.01">
+      </div>
+      <div class="form-row">
+        <label class="form-label">Notes</label>
+        <textarea class="form-textarea" id="move-notes"></textarea>
+      </div>
+    </div>
+    <div class="modal-footer">
+      <button class="btn btn-secondary" onclick="closeModal('moveBal')">Cancel</button>
+      <button class="btn btn-amber" onclick="submitAction('moveBal')">Move Balance</button>
+    </div>
+  </div>
+</div>
+
+<!-- Task Modal -->
+<div class="modal-overlay" id="modal-task">
+  <div class="modal">
+    <div class="modal-header">
+      📝 Create Task
+      <button class="modal-close" onclick="closeModal('task')">×</button>
+    </div>
+    <div class="modal-body">
+      <div class="form-row">
+        <label class="form-label">Task Type</label>
+        <select class="form-select" id="task-type">
+          <option>Follow-up – Insurance</option>
+          <option>Follow-up – Patient</option>
+          <option>Review Credit Balance</option>
+          <option>Process Refund</option>
+          <option>Manager Review</option>
+        </select>
+      </div>
+      <div class="form-row-2">
+        <div class="form-row">
+          <label class="form-label">Assign To</label>
+          <select class="form-select" id="task-assign">
+            <option>Billing Manager</option>
+            <option>Senior Biller</option>
+            <option>Biller Team A</option>
+            <option>Biller Team B</option>
+          </select>
+        </div>
+        <div class="form-row">
+          <label class="form-label">Due Date</label>
+          <input type="date" class="form-input" id="task-due">
+        </div>
+      </div>
+      <div class="form-row">
+        <label class="form-label">Priority</label>
+        <select class="form-select" id="task-priority">
+          <option>Normal</option>
+          <option>High</option>
+          <option>Urgent</option>
+        </select>
+      </div>
+      <div class="form-row">
+        <label class="form-label">Notes</label>
+        <textarea class="form-textarea" id="task-notes"></textarea>
+      </div>
+    </div>
+    <div class="modal-footer">
+      <button class="btn btn-secondary" onclick="closeModal('task')">Cancel</button>
+      <button class="btn btn-primary" onclick="submitAction('task')">Create Task</button>
+    </div>
+  </div>
+</div>
+
+<!-- Escalate Modal -->
+<div class="modal-overlay" id="modal-escalate">
+  <div class="modal">
+    <div class="modal-header">
+      🚨 Escalate Issue
+      <button class="modal-close" onclick="closeModal('escalate')">×</button>
+    </div>
+    <div class="modal-body">
+      <div class="form-row">
+        <label class="form-label">Escalate To</label>
+        <select class="form-select" id="esc-to">
+          <option>Senior Biller</option>
+          <option>Billing Manager</option>
+          <option>Compliance Officer</option>
+        </select>
+      </div>
+      <div class="form-row">
+        <label class="form-label">Issue Category</label>
+        <select class="form-select" id="esc-cat">
+          <option>Posting Error</option>
+          <option>Payer Dispute</option>
+          <option>Duplicate Payment</option>
+          <option>System Error</option>
+          <option>Patient Dispute</option>
+        </select>
+      </div>
+      <div class="form-row">
+        <label class="form-label">Description *</label>
+        <textarea class="form-textarea" id="esc-desc" placeholder="Describe the issue that needs escalation…"></textarea>
+      </div>
+    </div>
+    <div class="modal-footer">
+      <button class="btn btn-secondary" onclick="closeModal('escalate')">Cancel</button>
+      <button class="btn btn-danger" onclick="submitAction('escalate')">Escalate</button>
+    </div>
+  </div>
+</div>
+
+<!-- Note Modal -->
+<div class="modal-overlay" id="modal-note">
+  <div class="modal">
+    <div class="modal-header">
+      🗒️ Add Work Log Note
+      <button class="modal-close" onclick="closeModal('note')">×</button>
+    </div>
+    <div class="modal-body">
+      <div class="form-row">
+        <label class="form-label">Note Category</label>
+        <select class="form-select" id="note-cat">
+          <option>General Note</option>
+          <option>Patient Contact</option>
+          <option>Insurance Contact</option>
+          <option>Internal Review</option>
+          <option>Credit Resolution</option>
+        </select>
+      </div>
+      <div class="form-row">
+        <label class="form-label">Note *</label>
+        <textarea class="form-textarea" id="note-text" placeholder="Enter work log note…" style="min-height:120px;"></textarea>
+      </div>
+    </div>
+    <div class="modal-footer">
+      <button class="btn btn-secondary" onclick="closeModal('note')">Cancel</button>
+      <button class="btn btn-primary" onclick="submitAction('note')">Save Note</button>
+    </div>
+  </div>
+</div>
+
+<!-- Batch Modal -->
+<div class="modal-overlay" id="modal-batch">
+  <div class="modal">
+    <div class="modal-header">
+      📦 Send Batch to BBP
+      <button class="modal-close" onclick="closeModal('batch')">×</button>
+    </div>
+    <div class="modal-body">
+      <div class="form-row">
+        <label class="form-label">Batch Type</label>
+        <select class="form-select" id="batch-type">
+          <option>Auto-Balance</option>
+          <option>Refund Batch</option>
+          <option>Adjustment Batch</option>
+        </select>
+      </div>
+      <div class="form-row">
+        <label class="form-label">Batch Description</label>
+        <input type="text" class="form-input" id="batch-desc" placeholder="e.g., Credit balance cleanup June 2026">
+      </div>
+      <div class="form-row">
+        <label class="form-label">Notes</label>
+        <textarea class="form-textarea" id="batch-notes"></textarea>
+      </div>
+    </div>
+    <div class="modal-footer">
+      <button class="btn btn-secondary" onclick="closeModal('batch')">Cancel</button>
+      <button class="btn btn-teal" onclick="submitAction('batch')">Send to BBP</button>
+    </div>
+  </div>
+</div>
+
+<!-- Budget Plan Modal -->
+<div class="modal-overlay" id="modal-budgetplan">
+  <div class="modal">
+    <div class="modal-header">
+      📊 Create Budget Plan
+      <button class="modal-close" onclick="closeModal('budgetplan')">×</button>
+    </div>
+    <div class="modal-body">
+      <div class="form-row-2">
+        <div class="form-row">
+          <label class="form-label">Total Amount</label>
+          <input type="number" class="form-input" id="bp-total" placeholder="0.00" step="0.01">
+        </div>
+        <div class="form-row">
+          <label class="form-label">Number of Installments</label>
+          <input type="number" class="form-input" id="bp-installments" placeholder="e.g., 6" min="1" max="60">
+        </div>
+      </div>
+      <div class="form-row-2">
+        <div class="form-row">
+          <label class="form-label">Start Date</label>
+          <input type="date" class="form-input" id="bp-start">
+        </div>
+        <div class="form-row">
+          <label class="form-label">Frequency</label>
+          <select class="form-select" id="bp-freq">
+            <option>Monthly</option>
+            <option>Bi-weekly</option>
+            <option>Weekly</option>
+          </select>
+        </div>
+      </div>
+    </div>
+    <div class="modal-footer">
+      <button class="btn btn-secondary" onclick="closeModal('budgetplan')">Cancel</button>
+      <button class="btn btn-teal" onclick="submitAction('budgetplan')">Create Plan</button>
+    </div>
+  </div>
+</div>
+
+<!-- Toast container -->
+<div class="toast-container" id="toasts"></div>
+
+<script>
+// ══════════════════════════════════════════════
+//  SMART on FHIR + Mock Data Layer
+// ══════════════════════════════════════════════
+
+const FHIR_BASE = 'https://r4.smarthealthit.org'; // public sandbox
+
+// Mock DB (simulates SQL stored procedures)
+const MOCK_DB = {
+  account_summary: {
+    'PER-1001': {
+      Total_Balance: 1245.50,
+      Charges: 8920.00,
+      Payments: -6890.00,
+      Adj_Refunds: -784.50,
+      Ins1: 580.00,
+      Ins2: 420.00,
+      Ins3: 0.00,
+      Self: 245.50,
+      Bad_Debt: 0.00,
+      Account_Unapplied_Credit: -125.00,
+      Encounter_Unapplied_Credit: -85.00
+    }
+  },
+  enc_credit: [
+    { seq_nbr: 1, begin_date_of_service: '15/03/2026', service_item_id: 'SVC-99213', amt: 180.00, paid_amt: 144.00, adj_amt: 36.00, chargestotal: 180.00, status: 'PAID' },
+    { seq_nbr: 2, begin_date_of_service: '15/03/2026', service_item_id: 'SVC-93000', amt: 45.00, paid_amt: 36.00, adj_amt: 9.00, chargestotal: 45.00, status: 'PAID' },
+    { seq_nbr: 3, begin_date_of_service: '22/04/2026', service_item_id: 'SVC-99214', amt: 240.00, paid_amt: 0.00, adj_amt: 0.00, chargestotal: 240.00, status: 'OPEN' },
+    { seq_nbr: 4, begin_date_of_service: '22/04/2026', service_item_id: 'SVC-85025', amt: 55.00, paid_amt: 44.00, adj_amt: 11.00, chargestotal: 55.00, status: 'CREDIT' },
+    { seq_nbr: 5, begin_date_of_service: '10/05/2026', service_item_id: 'SVC-99395', amt: 320.00, paid_amt: 256.00, adj_amt: 64.00, chargestotal: 320.00, status: 'PARTIAL' },
+  ],
+  account_credit: [
+    { line_type: 'CHG', source_type: 'ENC', source_date: '15/03/2026', source_nbr: '198576', source_name: 'BlueCross', source_desc: 'Office Visit – Est Patient', chg_amt: 180.00, pay_amt: 0, adj_amt: 0, line_item_bal: 180.00, tracking_desc: 'Ins 1', enc_status: 'OPEN' },
+    { line_type: 'PMT', source_type: 'INS', source_date: '28/03/2026', source_nbr: '198576', source_name: 'BlueCross', source_desc: 'ERA 842930 – EFT', chg_amt: 0, pay_amt: -144.00, adj_amt: 0, line_item_bal: 36.00, tracking_desc: 'Ins 1', enc_status: 'OPEN' },
+    { line_type: 'ADJ', source_type: 'INS', source_date: '28/03/2026', source_nbr: '198576', source_name: 'BlueCross', source_desc: 'CO-45 Contractual', chg_amt: 0, pay_amt: 0, adj_amt: -36.00, line_item_bal: 0.00, tracking_desc: 'Contractual', enc_status: 'CLOSED' },
+    { line_type: 'CHG', source_type: 'ENC', source_date: '22/04/2026', source_nbr: '204411', source_name: 'Aetna', source_desc: 'Office Visit – New Patient', chg_amt: 240.00, pay_amt: 0, adj_amt: 0, line_item_bal: 240.00, tracking_desc: 'Ins 1', enc_status: 'OPEN' },
+    { line_type: 'PMT', source_type: 'PAT', source_date: '05/05/2026', source_nbr: '204411', source_name: 'Patient', source_desc: 'Patient Payment – CC', chg_amt: 0, pay_amt: -85.00, adj_amt: 0, line_item_bal: 155.00, tracking_desc: 'Self Pay', enc_status: 'OPEN' },
+    { line_type: 'CRD', source_type: 'PAT', source_date: '05/05/2026', source_nbr: '204411', source_name: 'Patient', source_desc: 'Unapplied Credit', chg_amt: 0, pay_amt: -85.00, adj_amt: 0, line_item_bal: -85.00, tracking_desc: 'Enc Unapplied', enc_status: 'CREDIT' },
+  ],
+  encounters: [
+    { id: 'ENC-198576', date: '15/03/2026', provider: 'Dr. Sarah Chen', balance: 0.00, credit: 0.00, status: 'CLOSED' },
+    { id: 'ENC-204411', date: '22/04/2026', provider: 'Dr. Sarah Chen', balance: 240.00, credit: -85.00, status: 'CREDIT' },
+    { id: 'ENC-211823', date: '10/05/2026', provider: 'Dr. Michael Torres', balance: 64.00, credit: 0.00, status: 'PARTIAL' },
+  ]
+};
+
+let workLog = [];
+let selectedEncounter = null;
+let fhirPatient = null;
+let currentTab = 'account';
+
+// ══ SMART on FHIR Launch ══════════════════════
+async function initSMART() {
+  // Check for SMART launch context
+  const params = new URLSearchParams(window.location.search);
+  const launchToken = params.get('launch');
+  const iss = params.get('iss');
+
+  if (launchToken && iss) {
+    showToast('info', '🔐 SMART Launch detected – authenticating…');
+    // In production: exchange launch token for access token via OAuth2
+    // For now, fall through to sandbox
+  }
+
+  // Try FHIR sandbox
+  await loadPatient();
+}
+
+async function loadPatient() {
+  showToast('info', '📡 Loading patient from FHIR…');
+
+  // Try to fetch from SMART sandbox
+  try {
+    const res = await fetch(`${FHIR_BASE}/Patient?_count=1`, {
+      headers: { 'Accept': 'application/fhir+json' }
+    });
+    if (res.ok) {
+      const bundle = await res.json();
+      if (bundle.entry && bundle.entry.length > 0) {
+        fhirPatient = bundle.entry[0].resource;
+        renderPatientHeader(fhirPatient);
+        await loadCoverage(fhirPatient.id);
+        await loadAppointments(fhirPatient.id);
+        showToast('success', '✅ Patient loaded from FHIR sandbox');
+      } else {
+        renderMockPatient();
+      }
+    } else {
+      renderMockPatient();
+    }
+  } catch (e) {
+    renderMockPatient();
+  }
+
+  // Always load mock financial data
+  loadAccountSummary();
+  loadTransactions();
+  renderEncounterList();
+}
+
+function renderMockPatient() {
+   
+  document.getElementById('pt-name').textContent = 'Johnson, Robert A.';
+  document.getElementById('pt-id').textContent = 'PER-10001';
+  document.getElementById('pt-meta').innerHTML = `
+    <span class="patient-meta-item"><strong>DOB:</strong> 05/14/1972</span>
+    <span class="patient-meta-item"><strong>MRN:</strong> MRN-44821</span>
+    <span class="patient-meta-item"><strong>Phone:</strong> (555) 234-8901</span>
+    <span class="patient-meta-item"><strong>Insurance:</strong> BlueCross / Aetna</span>
+    <span class="patient-meta-item"><strong>Gender:</strong> Male</span>
+  `;
+
+  // Mock coverage
+  document.getElementById('coverage-list').innerHTML = `
+    <div class="ins-row">
+      <div class="ins-rank">1</div>
+      <div style="flex:1">
+        <div class="ins-name">BlueCross BlueShield</div>
+        <div style="font-size:10.5px;color:var(--gray-400)">ID: BCB-9918273 · Group: GRP-443</div>
+      </div>
+      <div class="ins-amt" style="color:var(--blue)">$580.00</div>
+      <span class="ins-status badge badge-green">Active</span>
+    </div>
+    <div class="ins-row">
+      <div class="ins-rank" style="background:var(--teal)">2</div>
+      <div style="flex:1">
+        <div class="ins-name">Aetna Commercial</div>
+        <div style="font-size:10.5px;color:var(--gray-400)">ID: AET-5534102 · Group: GRP-881</div>
+      </div>
+      <div class="ins-amt" style="color:var(--teal)">$420.00</div>
+      <span class="ins-status badge badge-green">Active</span>
+    </div>
+    <div class="ins-row">
+      <div class="ins-rank" style="background:var(--amber)">SP</div>
+      <div style="flex:1">
+        <div class="ins-name">Self Pay</div>
+        <div style="font-size:10.5px;color:var(--gray-400)">Patient responsibility</div>
+      </div>
+      <div class="ins-amt" style="color:var(--amber)">$245.50</div>
+      <span class="ins-status badge badge-amber">Active</span>
+    </div>
+  `;
+
+  renderMockAppointments();
+  showToast('info', '⚠️ Using mock data (FHIR sandbox unavailable)');
+}
+
+function renderPatientHeader(pt) {
+  const name = pt.name?.[0];
+  const fullName = name ? `${name.family}, ${name.given?.join(' ')}` : 'Unknown';
+  const dob = pt.birthDate || '—';
+  const gender = pt.gender || '—';
+  const phone = pt.telecom?.find(t => t.system === 'phone')?.value || '—';
+
+  document.getElementById('pt-name').textContent = fullName;
+  document.getElementById('pt-id').textContent = `FHIR:${pt.id}`;
+  document.getElementById('pt-meta').innerHTML = `
+    <span class="patient-meta-item"><strong>DOB:</strong> ${dob}</span>
+    <span class="patient-meta-item"><strong>FHIR ID:</strong> ${pt.id}</span>
+    <span class="patient-meta-item"><strong>Phone:</strong> ${phone}</span>
+    <span class="patient-meta-item"><strong>Gender:</strong> ${gender}</span>
+  `;
+}
+
+async function loadCoverage(patientId) {
+  try {
+    const res = await fetch(`${FHIR_BASE}/Coverage?patient=${patientId}&_count=5`, {
+      headers: { 'Accept': 'application/fhir+json' }
+    });
+    if (!res.ok) { renderMockPatient(); return; }
+    const bundle = await res.json();
+    const coverages = bundle.entry?.map(e => e.resource) || [];
+    if (coverages.length === 0) { renderMockPatient(); return; }
+
+    let html = '';
+    coverages.forEach((cov, i) => {
+      const payor = cov.payor?.[0]?.display || 'Unknown Payer';
+      const status = cov.status || 'unknown';
+      html += `
+        <div class="ins-row">
+          <div class="ins-rank">${i+1}</div>
+          <div style="flex:1">
+            <div class="ins-name">${payor}</div>
+            <div style="font-size:10.5px;color:var(--gray-400)">ID: ${cov.subscriberId || '—'} · ${cov.type?.text || ''}</div>
+          </div>
+          <span class="ins-status badge ${status==='active'?'badge-green':'badge-gray'}">${status}</span>
+        </div>`;
+    });
+    document.getElementById('coverage-list').innerHTML = html;
+  } catch(e) { renderMockPatient(); }
+}
+
+async function loadAppointments(patientId) {
+  try {
+    const res = await fetch(`${FHIR_BASE}/Appointment?patient=${patientId}&date=ge${new Date().toISOString().split('T')[0]}&_count=5`, {
+      headers: { 'Accept': 'application/fhir+json' }
+    });
+    if (!res.ok) { renderMockAppointments(); return; }
+    const bundle = await res.json();
+    const appts = bundle.entry?.map(e => e.resource) || [];
+    if (appts.length === 0) { renderMockAppointments(); return; }
+
+    let html = '';
+    appts.forEach(appt => {
+      const dt = appt.start ? new Date(appt.start) : null;
+      const month = dt ? dt.toLocaleString('en',{month:'short'}).toUpperCase() : '—';
+      const day = dt ? dt.getDate() : '—';
+      const time = dt ? dt.toLocaleTimeString('en',{hour:'2-digit',minute:'2-digit'}) : '—';
+      const type = appt.serviceType?.[0]?.text || appt.appointmentType?.text || 'Appointment';
+      const provider = appt.participant?.find(p => p.actor?.reference?.includes('Practitioner'))?.actor?.display || 'Unknown Provider';
+
+      html += `
+        <div class="appt-item">
+          <div class="appt-date"><div class="month">${month}</div><div class="day">${day}</div></div>
+          <div class="appt-info">
+            <div class="appt-type">${type}</div>
+            <div class="appt-provider">${provider}</div>
+          </div>
+          <div class="appt-time">${time}</div>
+        </div>`;
+    });
+    document.getElementById('appointments-list').innerHTML = html;
+  } catch(e) { renderMockAppointments(); }
+}
+
+function renderMockAppointments() {
+  document.getElementById('appointments-list').innerHTML = `
+    <div class="appt-item">
+      <div class="appt-date"><div class="month">JUL</div><div class="day">14</div></div>
+      <div class="appt-info"><div class="appt-type">Follow-up Visit</div><div class="appt-provider">Dr. Sarah Chen</div></div>
+      <div class="appt-time">10:30 AM</div>
+    </div>
+    <div class="appt-item">
+      <div class="appt-date"><div class="month">AUG</div><div class="day">03</div></div>
+      <div class="appt-info"><div class="appt-type">Lab Review</div><div class="appt-provider">Dr. Michael Torres</div></div>
+      <div class="appt-time">2:00 PM</div>
+    </div>
+  `;
+}
+
+
+
+// ══ Account Summary (sp_GetPatientSummaryByAccount) ══
+function loadAccountSummary() {
+  
+ const data = window.pageData.summary;
+    if (!data) return;
+  document.getElementById('s-total').textContent = fmt(data.Total_Balance);
+  document.getElementById('s-charges').textContent = fmt(data.Charges);
+  document.getElementById('s-payments').textContent = fmt(data.Payments);
+  document.getElementById('s-adj').textContent = fmt(data.Adj_Refunds);
+  document.getElementById('s-acct-credit').textContent = fmt(data.Account_Unapplied_Credit);
+  document.getElementById('s-enc-credit').textContent = fmt(data.Encounter_Unapplied_Credit);
+  document.getElementById('s-baddebt').textContent = fmt(data.Bad_Debt);
+  document.getElementById('s-self').textContent = fmt(data.Self);
+
+  document.getElementById('summary-loading').style.display = 'none';
+  document.addEventListener('DOMContentLoaded', function () {
+    loadAccountSummary();
+  });
+
+  // Balance bars
+  const maxBar = Math.max(data.Ins1, data.Ins2, data.Ins3, data.Self, 1);
+  setBar('bar-ins1', 'lbl-ins1', data.Ins1, maxBar);
+  setBar('bar-ins2', 'lbl-ins2', data.Ins2, maxBar);
+  setBar('bar-ins3', 'lbl-ins3', data.Ins3, maxBar);
+  setBar('bar-self', 'lbl-self-bar', data.Self, maxBar);
+}
+
+function setBar(barId, lblId, val, max) {
+  document.getElementById(barId).style.width = Math.max(0, (val / max) * 100) + '%';
+  document.getElementById(lblId).textContent = fmt(val);
+}
+ 
+// ══ Encounter List ══════════════════════
+function renderEncounterList() {
+  const encs = MOCK_DB.encounters;
+  document.getElementById('enc-count').textContent = encs.length;
+  
+  let html = '';
+  encs.forEach(enc => {
+    const statusClass = enc.status === 'CREDIT' ? 'badge-amber' : enc.status === 'CLOSED' ? 'badge-green' : 'badge-blue';
+    html += `
+      <div class="enc-item ${selectedEncounter === enc.id ? 'selected' : ''}" onclick="selectEncounter('${enc.id}')">
+        <div class="enc-item-top">
+          <span class="enc-num">${enc.id}</span>
+          <span class="enc-date">${enc.date}</span>
+          <span class="enc-status-badge badge ${statusClass}">${enc.status}</span>
+        </div>
+        <div class="enc-item-bottom">
+          <div class="enc-stat"><span class="val">${fmt(enc.balance)}</span> bal</div>
+          ${enc.credit < 0 ? `<div class="enc-credit">${fmt(enc.credit)} credit</div>` : ''}
+          <div class="enc-stat" style="margin-left:auto;color:var(--gray-400);font-size:10px">${enc.provider}</div>
+        </div>
+      </div>`;
+  });
+  document.getElementById('encounter-list').innerHTML = html;
+
+  // Populate move balance dropdowns
+  const moveFrom = document.getElementById('move-from');
+  const moveTo = document.getElementById('move-to');
+  moveFrom.innerHTML = moveTo.innerHTML = encs.map(e => `<option>${e.id}</option>`).join('');
+}
+
+function selectEncounter(encId) {
+  selectedEncounter = encId;
+  // loadEncounters('PER-1001');
+  renderEncounterList();
+  loadServiceItems(encId);
+ 
+  document.getElementById('selected-enc-label').textContent = encId;
+  renderEncounterDetail(encId);
+}
+
+
+ //start of copied from paymenthistory.js file -- here you need to modify for Encounter Service Items table/Grid
+
+    async function loadEncounters_remove(patientId) {
+      const res = await fetch(`/patient-encounters?patient_id=${patientId}`);
+      const data = await res.json();
+
+      const tbody = document.getElementById('encounterBody');
+      tbody.innerHTML = '';
+
+      data.forEach(row => {
+       
+        const tr = document.createElement('tr');
+
+        tr.innerHTML = `
+          <td>
+            ${row.line_type === 'E'
+            ? `<span 
+                  class="expand-btn" 
+                  id="icon_${row.source_nbr}"
+                  onclick="toggleLines('${row.source_nbr}')">+</span>`
+           : ''}
+          </td>
+          <td>${row.source_date || ''}</td>
+          <td>${row.source_nbr || ''}</td>
+          <td>${row.source_name || ''}</td>
+          <td>${row.source_desc || ''}</td>
+          <td>${row.chg_amt ?? ''}</td>
+          <td>${row.pay_amt ?? ''}</td>
+          <td>${row.adj_amt ?? ''}</td>
+          <td>${row.line_item_bal ?? ''}</td>
+          <td>${row.enc_status ?? ''}</td>
+          <td>${row.enc_status ?? ''}</td>
+         
+        `;
+
+        tbody.appendChild(tr);
+
+        if (row.line_type === 'E') {
+          const expandRow = document.createElement('tr');
+          expandRow.id = `lines_${row.source_nbr}`;
+          expandRow.className = 'line-items-row';
+          expandRow.innerHTML = `<td colspan="9"></td>`;
+          tbody.appendChild(expandRow);
+        }
+      });
+    }
+
+ 
+
+
+async function toggleLines(encounterNumber) {
+  const row = document.getElementById(`lines_${encounterNumber}`);
+  const icon = document.getElementById(`icon_${encounterNumber}`);
+
+  // COLLAPSE
+  if (icon.textContent === '−') {
+
+    document
+      .querySelectorAll(`.nested-${encounterNumber}`)
+      .forEach(r => r.remove());
+
+    row.dataset.loaded = '';
+    row.style.display = 'none';
+    icon.textContent = '+';
+
+    return;
+}
+
+  // LOAD ONLY ONCE
+  if (!row.dataset.loaded) {
+    const res = await fetch(`/encounter-line-items?encounter_number=${encounterNumber}`);
+    const items = await res.json();
+
+    let html = '';
+
+    items.forEach(i => {
+      html += `
+        <tr class="nested-row nested-${encounterNumber}">
+          <td></td> <!-- expand column -->
+          <td></td> <!-- service date (empty) -->
+          <td></td> <!-- encounter # (empty) -->
+           <td></td> <!-- Name # (empty) -->
+
+
+          <!-- NAME / DESCRIPTION COLUMN -->
+          <td class="nested-name">${i.service_item_id}</td>
+
+          <!-- CHARGE -->
+          <td >${i.amt ?? ''}</td>
+
+          <!-- PAYMENT -->
+          <td>${i.paid_amt ?? ''}</td>
+
+          <!-- ADJUSTMENT -->
+          <td>${i.adj_amt ?? ''}</td>
+
+          <!-- BALANCE / TOTAL -->
+          <td>${i.chargestotal ?? ''}</td>
+
+          <!-- STATUS / PATIENT AMOUNT -->
+          <!-- <td> ${i.pat_amt ?? ''}</td> -->
+        </tr>
+      `;
+    });
+
+    row.insertAdjacentHTML('afterend', html);
+    row.dataset.loaded = 'true';
+  }
+
+  row.style.display = 'table-row';
+  icon.textContent = '−';
+}
+
+//end of copied from paymenthistory.js file 
+
+
+
+ 
+
+// ══ Service Items (sp_GetEncounterServiceItems) ══
+function loadServiceItems(encId) {
+  const rows = MOCK_DB.enc_credit;
+  let html = '';
+  rows.forEach(row => {
+    const bal = row.amt - row.paid_amt - row.adj_amt;
+    const statusClass = row.status === 'PAID' ? 'badge-green' : row.status === 'CREDIT' ? 'badge-amber' : row.status === 'PARTIAL' ? 'badge-blue' : 'badge-gray';
+    html += `
+      <tr>
+        <td class="mono">${row.seq_nbr}</td>
+        <td>${row.begin_date_of_service}</td>
+        <td class="mono">${row.service_item_id}</td>
+        <td class="amt">${fmt(row.amt)}</td>
+        <td class="amt pos">${fmt(row.paid_amt)}</td>
+        <td class="amt neg">${fmt(row.adj_amt)}</td>
+        <td class="amt ${bal < 0 ? 'neg' : bal > 0 ? '' : 'pos'}">${fmt(bal)}</td>
+        <td><span class="badge ${statusClass}">${row.status}</span></td>
+        <td>
+          <button class="btn btn-xs btn-secondary" onclick="openModal('payment')">Pay</button>
+          <button class="btn btn-xs btn-secondary" onclick="openModal('adjustment')">Adj</button>
+        </td>
+      </tr>`;
+  });
+  document.getElementById('service-table-body').innerHTML = html;
+}
+
+// ══ Transactions (sp_GetPatientEncounterGrid) ══
+function loadTransactions() {
+  const rows = MOCK_DB.account_credit;
+  let html = '';
+  rows.forEach(row => {
+    const balClass = row.line_item_bal < 0 ? 'neg' : '';
+    const statusClass = row.enc_status === 'CLOSED' ? 'badge-green' : row.enc_status === 'CREDIT' ? 'badge-amber' : 'badge-blue';
+    const typeColors = { CHG:'badge-blue', PMT:'badge-green', ADJ:'badge-purple', CRD:'badge-amber' };
+    html += `
+      <tr>
+        <td><span class="badge ${typeColors[row.line_type]||'badge-gray'}">${row.line_type}</span></td>
+        <td>${row.source_type}</td>
+        <td>${row.source_date}</td>
+        <td class="mono">${row.source_nbr}</td>
+        <td>${row.source_desc}</td>
+        <td class="amt">${row.chg_amt ? fmt(row.chg_amt) : '—'}</td>
+        <td class="amt pos">${row.pay_amt ? fmt(Math.abs(row.pay_amt)) : '—'}</td>
+        <td class="amt neg">${row.adj_amt ? fmt(Math.abs(row.adj_amt)) : '—'}</td>
+        <td class="amt ${balClass}">${fmt(row.line_item_bal)}</td>
+        <td style="font-size:11px;color:var(--gray-400)">${row.tracking_desc}</td>
+        <td><span class="badge ${statusClass}">${row.enc_status}</span></td>
+      </tr>`;
+  });
+  document.getElementById('transaction-body').innerHTML = html;
+}
+
+function renderEncounterDetail(encId) {
+  const enc = MOCK_DB.encounters.find(e => e.id === encId);
+  if (!enc) return;
+  document.getElementById('encounter-detail-content').innerHTML = `
+    <div class="info-grid">
+      <div class="info-row"><div class="info-label">Encounter #</div><div class="info-value mono">${enc.id}</div></div>
+      <div class="info-row"><div class="info-label">Date of Svc</div><div class="info-value">${enc.date}</div></div>
+      <div class="info-row"><div class="info-label">Provider</div><div class="info-value">${enc.provider}</div></div>
+      <div class="info-row"><div class="info-label">Status</div><div class="info-value"><span class="badge ${enc.status==='CLOSED'?'badge-green':enc.status==='CREDIT'?'badge-amber':'badge-blue'}">${enc.status}</span></div></div>
+      <div class="info-row"><div class="info-label">Balance</div><div class="info-value mono">${fmt(enc.balance)}</div></div>
+      <div class="info-row"><div class="info-label">Credit</div><div class="info-value mono" style="color:var(--amber)">${fmt(enc.credit)}</div></div>
+    </div>`;
+}
+
+// ══ Modals ══════════════════════════════
+function openModal(name) {
+  // Set default dates
+  const today = new Date().toISOString().split('T')[0];
+  ['pay-date','adj-date','task-due','bp-start'].forEach(id => {
+    const el = document.getElementById(id);
+    if (el && !el.value) el.value = today;
+  });
+  document.getElementById(`modal-${name}`).classList.add('open');
+}
+
+function closeModal(name) {
+  document.getElementById(`modal-${name}`).classList.remove('open');
+}
+
+function submitAction(type) {
+  const actions = {
+    payment:    { msg: '💵 Payment posted successfully', color: 'success' },
+    adjustment: { msg: '✏️ Adjustment posted successfully', color: 'success' },
+    refund:     { msg: '💸 Refund request submitted', color: 'success' },
+    moveBal:    { msg: '↔️ Balance moved between encounters', color: 'success' },
+    task:       { msg: '📝 Task created and assigned', color: 'success' },
+    escalate:   { msg: '🚨 Issue escalated to supervisor', color: 'info' },
+    note:       { msg: '🗒️ Work log note saved', color: 'success' },
+    batch:      { msg: '📦 Batch sent to BBP', color: 'success' },
+    budgetplan: { msg: '📊 Budget plan created', color: 'success' },
+  };
+
+  const action = actions[type];
+
+  // Add to work log
+  const entry = {
+    time: new Date().toLocaleTimeString(),
+    date: new Date().toLocaleDateString(),
+    text: action.msg.replace(/^[^ ]+ /, ''),
+    type: type,
+    user: 'Billing Manager'
+  };
+  workLog.unshift(entry);
+  renderWorkLog();
+
+  closeModal(type);
+  showToast(action.color, action.msg);
+}
+
+// ══ Work Log ════════════════════════════
+function renderWorkLog() {
+  if (workLog.length === 0) {
+    document.getElementById('work-log-list').innerHTML = '<div class="no-data">No entries yet.</div>';
+    return;
+  }
+  const colors = { payment:'var(--green)', adjustment:'var(--purple)', refund:'var(--red)', task:'var(--blue)', note:'var(--gray-400)', escalate:'var(--amber)', moveBal:'var(--teal)', batch:'var(--navy)', budgetplan:'var(--teal)' };
+  let html = workLog.map(e => `
+    <div class="log-item">
+      <div class="log-dot" style="background:${colors[e.type]||'var(--gray-400)'}"></div>
+      <div class="log-content">
+        <div class="log-text">${e.text}</div>
+        <div class="log-meta">${e.user} · ${e.date} ${e.time}</div>
+      </div>
+    </div>`).join('');
+  document.getElementById('work-log-list').innerHTML = html;
+}
+
+// ══ Tab switching ═══════════════════════
+function switchTab(tab) {
+  currentTab = tab;
+  document.querySelectorAll('.subnav-tab').forEach((btn, i) => {
+    const tabs = ['account','encounter','worklist','budgetplan'];
+    btn.classList.toggle('active', tabs[i] === tab);
+  });
+  ['account','encounter','worklist','budgetplan'].forEach(t => {
+    document.getElementById(`tab-${t}`).style.display = t === tab ? 'block' : 'none';
+  });
+}
+
+// ══ Service view toggle ═══════════════════
+function setServiceView(v) {
+  document.querySelectorAll('.view-toggle-btn').forEach(b => b.classList.remove('active'));
+  event.target.classList.add('active');
+}
+
+// ══ Toast system ════════════════════════
+function showToast(type, msg) {
+  const container = document.getElementById('toasts');
+  const toast = document.createElement('div');
+  toast.className = `toast toast-${type}`;
+  toast.textContent = msg;
+  container.appendChild(toast);
+  setTimeout(() => toast.remove(), 3500);
+}
+
+// ══ Formatters ══════════════════════════
+function fmt(n) {
+  if (n == null) return '$0.00';
+  return new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' }).format(n);
+}
+
+// ══ Init ════════════════════════════════
+document.addEventListener('DOMContentLoaded', () => {
+  initSMART();
+  // Close modal on overlay click
+  document.querySelectorAll('.modal-overlay').forEach(overlay => {
+    overlay.addEventListener('click', e => {
+      if (e.target === overlay) {
+        const id = overlay.id.replace('modal-', '');
+        closeModal(id);
+      }
+    });
+  });
+});
+
+
+</script>
+  <% } %>   
+</body>
+</html>
