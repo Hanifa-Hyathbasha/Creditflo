@@ -20,12 +20,12 @@ const config = {
   password: process.env.DB_PASSWORD,
   server: process.env.DB_HOST,
   database: process.env.DB_NAME,
+  port: parseInt(process.env.DB_PORT || '1433'),
   options: {
-  encrypt: true,
-  trustServerCertificate: false
-}
+    encrypt: true,
+    trustServerCertificate: false
+  }
 };
-
 const poolPromise = sql.connect(config);
 
 app.get('/', (req, res) => {
