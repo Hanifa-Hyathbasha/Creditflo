@@ -1,0 +1,28 @@
+ 
+DECLARE    @pi_practice_id         char(4) 
+DECLARE    @pi_enc_id uniqueidentifier 
+DECLARE    @pi_person_id uniqueidentifier  
+declare    @pi_guar_id   uniqueidentifier 
+declare    @pi_guar_type   char(1) 
+declare    @pi_acct_id   uniqueidentifier 
+
+SET @pi_person_id='B895145B-E566-46DB-8DD8-884BBAF933E1'
+SET @pi_practice_id='0001' 
+
+select  top 1 @pi_person_id = person_id from person where  practice_id = @pi_practice_id and   person_id=@pi_person_id 
+
+select top 1  @pi_guar_id=guar_id, @pi_guar_type=guar_type, @pi_enc_id=enc_id  from patient_encounter where person_id=@pi_person_id 
+order by enc_timestamp desc
+
+Select @pi_acct_id=acct_id from accounts Where practice_id = @pi_practice_id and guar_id =@pi_guar_id and guar_type =  'P'
+
+exec ng_get_acct_summ @pi_practice_id=@pi_practice_id, @pi_guar_type='P', @pi_guar_id=@pi_guar_id, 
+ @pi_acct_id=@pi_acct_id, @pi_provider_id='', @pi_location_id='', @pi_payer_id='', 
+ @pi_enc_status='', @pi_start_date='', @pi_end_date='', @pi_patient_due='', @pi_tracking_desc='', @pi_unapplied_pmts_only_ind='N'
+
+
+Shasta----
+SET @pi_enc_id='012AAB2B-76ED-4658-986B-B09FB9342C32'
+SET @pi_person_id='9EBC3DBB-695F-4F74-BBDC-356AB1613E1D'
+SET @pi_practice_id='0003'
+--SET @pi_optik_order_id=''
